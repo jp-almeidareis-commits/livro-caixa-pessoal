@@ -503,9 +503,10 @@ const DEFAULT_CARTOES = [];
 const ETIQUETA_INICIO = "2026-11-01";
 
 // Atualize a cada entrega: assim dá pra saber qual versão está no ar (rodapé) e o que mudou.
-const APP_VERSAO = "2026.11.17-e";
+const APP_VERSAO = "2026.11.30-a";
 
 const REGISTRO_MUDANCAS = [
+  ["2026.11.30-a", "Visão ANO: receitas, despesas e saldo do período = o que já aconteceu no ano + o que falta projetado (ano que não começou é só projetado); selo mostra o saldo projetado no fim do ano. Agosto (antes de 27/08) e outros anos deixam de entrar na soma do ANO."],
   ["2026.11.17-e", "Lembrete de backup (aviso quando o último tem 7 dias ou mais). Preparar exercício: sugestões de metas pelo histórico (mediana/média, premissa prudente), aplicadas a partir de um mês sem mudar o passado."],
   ["2026.11.17-d", "Exercícios abrem sozinhos (sempre até o ano seguinte ao atual — o app não para mais em 31/12/2027). Somas em centavos: meta que fecha exata não aparece mais \"estourada +R$ 0,00\"."],
   ["2026.11.17-c", "Código reorganizado em seções com mapa no topo (sem mudança de comportamento). Versão da biblioteca do Supabase fixada. Nomes de categoria escapados. Testes automáticos na pasta testes/."],
@@ -1189,6 +1190,22 @@ function idsAssinatura() {
   return new Set((state.plannedItems || []).filter((p) => p.type === "despesa" && grupoOf(p) === "assinatura").map((p) => p.id));
 }
 
+// Visão ANO: só o que pertence ao ano selecionado. Em 2026 começa em 27/08 (início oficial do sistema):
+// agosto inteiro antes disso fica de fora. Antes, o ANO somava todos os lançamentos de todos os anos.
+// Soma, mês a mês, o "Atualizado" (o maior entre meta e lançado, por item + não previstos + parcelas).
+function anoTotaisProjetados(year) {
+  let receitas = 0, despesas = 0;
+  for (let m = (year === 2026 ? 8 : 0); m < 12; m++) {
+    const mc = getMonthComparison(year, m);
+    receitas += mc.totalAtualizadoReceita; despesas += mc.totalAtualizadoDespesa;
+  }
+  return { receitas: centavos(receitas), despesas: centavos(despesas) };
+}
+function transactionsInYear(list, year) {
+  const start = year === 2026 ? INICIO_OFICIAL : `${year}-01-01`, end = `${year}-12-31`;
+  const assin = idsAssinatura();
+  return list.filter((t) => { const d = dataDeCompetencia(t, assin); return d >= start && d <= end; });
+}
 function transactionsInPeriod(list, year, month) {
   const { start, end } = getPeriodBounds(year, month);
   const assin = idsAssinatura();
@@ -1205,12 +1222,12 @@ function quandoOk(t) {
 function getWithRunningBalance() { return computeRunningBalance(state.transactions); }
 
 function getVisibleTransactions(withBalance) {
-  const list = state.showAll ? withBalance : transactionsInPeriod(withBalance, state.selectedYear, state.selectedMonth);
+  const list = state.showAll ? transactionsInYear(withBalance, state.selectedYear) : transactionsInPeriod(withBalance, state.selectedYear, state.selectedMonth);
   return [...list].reverse();
 }
 
 function getCategoryBreakdown(withBalance, type = "despesa") {
-  const scoped = state.showAll ? withBalance : transactionsInPeriod(withBalance, state.selectedYear, state.selectedMonth);
+  const scoped = state.showAll ? transactionsInYear(withBalance, state.selectedYear) : transactionsInPeriod(withBalance, state.selectedYear, state.selectedMonth);
   const map = {};
   scoped.filter((t) => t.type === type).forEach((t) => { map[t.categoryId] = (map[t.categoryId] || 0) + Number(t.value); });
   return Object.entries(map).map(([categoryId, total]) => {
@@ -2751,6 +2768,8 @@ function render() {
   const limiteSaldoGeral = state.showAll ? `${state.selectedYear}-12-31` : getPeriodBounds(state.selectedYear, state.selectedMonth).end;
   const oficialBalanceAteLimite = oficialBalance.filter((t) => cashKey(t) <= limiteSaldoGeral);
   const saldoGeral = (oficialBalanceAteLimite.length ? oficialBalanceAteLimite[oficialBalanceAteLimite.length - 1].balance : 0) + reservaAjusteLivre(null, limiteSaldoGeral);
+  // Visão ANO: o selo mostra o saldo projetado no fim do ano (encadeado desde setembro/2026), não só o caixa já realizado.
+  const saldoAno = state.showAll ? saldoInicioProjetado(state.selectedYear + 1, 0) + reservaAjusteLivre(null, limiteSaldoGeral) : null;
   const monthTotals = (() => {
     if (monthComparison) {
       return {
@@ -2759,9 +2778,10 @@ function render() {
         saldo: monthComparison.totalRealizadoReceita - monthComparison.totalRealizadoDespesa,
       };
     }
-    const receitas = withBalance.filter((t) => t.type === "receita").reduce((s, t) => s + Number(t.value), 0);
-    const despesas = withBalance.filter((t) => t.type === "despesa").reduce((s, t) => s + Number(t.value), 0);
-    return { receitas, despesas, saldo: receitas - despesas };
+    // Visão ANO = o que já aconteceu no ano (lançado) + o que falta da projeção. Ano que ainda
+    // não começou fica só projetado. Em 2026 conta de setembro (início oficial) em diante.
+    const tot = anoTotaisProjetados(state.selectedYear);
+    return { receitas: tot.receitas, despesas: tot.despesas, saldo: tot.receitas - tot.despesas };
   })();
   // Projeção de fechamento do mês selecionado: saldo projetado acumulado até o início do
   // período (encadeando o "Atualizado" de cada mês anterior, não só o que já foi lançado)
@@ -2816,12 +2836,12 @@ function render() {
   // Resumo + carimbo
   html += `<div class="summary-grid">`;
   html += `<div class="summary-cards">`;
-  html += `<div class="card"><p class="label">📈 Receitas</p><p class="value green">${brl(monthTotals.receitas)}</p>${prevTotals ? deltaBadge(monthTotals.receitas, prevTotals.receitas, true) : ""}</div>`;
-  html += `<div class="card"><p class="label">📉 Despesas</p><p class="value red">${brl(monthTotals.despesas)}</p>${prevTotals ? deltaBadge(monthTotals.despesas, prevTotals.despesas, false) : ""}</div>`;
+  html += `<div class="card"><p class="label">📈 Receitas${state.showAll ? " (feito + projetado)" : ""}</p><p class="value green">${brl(monthTotals.receitas)}</p>${prevTotals ? deltaBadge(monthTotals.receitas, prevTotals.receitas, true) : ""}</div>`;
+  html += `<div class="card"><p class="label">📉 Despesas${state.showAll ? " (feito + projetado)" : ""}</p><p class="value red">${brl(monthTotals.despesas)}</p>${prevTotals ? deltaBadge(monthTotals.despesas, prevTotals.despesas, false) : ""}</div>`;
   html += `<div class="card"><p class="label">Saldo do período</p><p class="value" style="color:${monthTotals.saldo >= 0 ? C.green : C.red}">${brl(monthTotals.saldo)}</p>${prevTotals ? `<span style="font-size:9px;color:${C.inkSoft};">vs ${brl(prevTotals.receitas - prevTotals.despesas)} em ${prevTotals.label}</span>` : ""}</div>`;
   html += `</div>`;
-  html += `<div class="stamp-wrap"><div class="stamp" style="border-color:${saldoGeral >= 0 ? C.green : C.red}; color:${saldoGeral >= 0 ? C.green : C.red};">
-    <span class="t1">${state.reservaMovs.length ? "Saldo livre" : "Saldo financeiro"} — fim de ${state.showAll ? state.selectedYear : `${MESES[state.selectedMonth]}/${String(state.selectedYear).slice(2)}`}</span><span class="t2">${brl(saldoGeral)}</span><span class="t3">${saldoGeral >= 0 ? "positivo" : "negativo"}</span></div></div>`;
+  html += `<div class="stamp-wrap"><div class="stamp" style="border-color:${(state.showAll ? saldoAno : saldoGeral) >= 0 ? C.green : C.red}; color:${(state.showAll ? saldoAno : saldoGeral) >= 0 ? C.green : C.red};">
+    <span class="t1">${state.showAll ? "Saldo projetado" : state.reservaMovs.length ? "Saldo livre" : "Saldo financeiro"} — fim de ${state.showAll ? state.selectedYear : `${MESES[state.selectedMonth]}/${String(state.selectedYear).slice(2)}`}</span><span class="t2">${brl(state.showAll ? saldoAno : saldoGeral)}</span><span class="t3">${(state.showAll ? saldoAno : saldoGeral) >= 0 ? "positivo" : "negativo"}</span></div></div>`;
   html += `</div>`;
 
   // Saldo projetado até o fim do mês: já realizado (previsto + não previsto) + o que falta do planejado
