@@ -503,7 +503,7 @@ const DEFAULT_CARTOES = [];
 const ETIQUETA_INICIO = "2026-11-01";
 
 // Atualize a cada entrega: assim dá pra saber qual versão está no ar (rodapé) e o que mudou.
-const APP_VERSAO = "2026.11.30-a";
+const APP_VERSAO = "2026.12.04-a";
 
 const REGISTRO_MUDANCAS = [
   ["2026.11.30-a", "Visão ANO: receitas, despesas e saldo do período = o que já aconteceu no ano + o que falta projetado (ano que não começou é só projetado); selo mostra o saldo projetado no fim do ano. Agosto (antes de 27/08) e outros anos deixam de entrar na soma do ANO."],
@@ -520,6 +520,7 @@ const GRUPOS_PROJ = {
     { id: "fixo", nome: "🏠 Compromissos fixos", dica: "contas que vêm todo mês" },
     { id: "assinatura", nome: "🔁 Assinaturas", dica: "serviços recorrentes" },
     { id: "variavel", nome: "🎯 Reservado no mês", dica: "você separa um valor e gasta ao longo do mês" },
+    { id: "pets", nome: "🐾 Pets", dica: "tudo de pets junto: rotina, medicação, reserva de saúde, extras" },
     { id: "eventual", nome: "📌 Eventuais", dica: "pontuais ou com data de fim" },
   ],
   receita: [
@@ -1306,6 +1307,7 @@ function inferirGrupo(p) {
 }
 
 function grupoOf(p) {
+  if (p.type !== "receita" && isCatPet(p.categoryId)) return "pets";
   const lista = GRUPOS_PROJ[p.type === "receita" ? "receita" : "despesa"];
   return lista.some((g) => g.id === p.grupo) ? p.grupo : inferirGrupo(p);
 }
