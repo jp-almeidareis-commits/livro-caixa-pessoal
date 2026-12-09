@@ -503,7 +503,7 @@ const DEFAULT_CARTOES = [];
 const ETIQUETA_INICIO = "2026-11-01";
 
 // Atualize a cada entrega: assim dá pra saber qual versão está no ar (rodapé) e o que mudou.
-const APP_VERSAO = "2026.12.04-a";
+const APP_VERSAO = "2026.12.08-b";
 
 const REGISTRO_MUDANCAS = [
   ["2026.11.30-a", "Visão ANO: receitas, despesas e saldo do período = o que já aconteceu no ano + o que falta projetado (ano que não começou é só projetado); selo mostra o saldo projetado no fim do ano. Agosto (antes de 27/08) e outros anos deixam de entrar na soma do ANO."],
@@ -1924,7 +1924,7 @@ function addTransaction(e) {
   } else if (isDateLocked(form.date)) {
     lockedAlert(form.date); return;
   }
-  const extra = { isCartao: !!form.isCartao, cartaoId: form.isCartao ? (form.cartaoId || null) : null, dueDate: form.isCartao ? (form.dueDate || null) : null, plannedItemId: form.parcelaId ? null : (form.plannedItemId || null), bichoIds: formBichoIds(), parcelaId: form.parcelaId || null, parcelaNum: form.parcelaId ? form.parcelaNum : null };
+  const extra = { formaPagamento: form.isCartao ? null : (form.formaPagamento || null), isCartao: !!form.isCartao, cartaoId: form.isCartao ? (form.cartaoId || null) : null, dueDate: form.isCartao ? (form.dueDate || null) : null, plannedItemId: form.parcelaId ? null : (form.plannedItemId || null), bichoIds: formBichoIds(), parcelaId: form.parcelaId || null, parcelaNum: form.parcelaId ? form.parcelaNum : null };
   if (editingTxId) {
     state.transactions = state.transactions.map((t) =>
       t.id === editingTxId
@@ -1949,7 +1949,7 @@ function startEditTransaction(id) {
   const t = state.transactions.find((tx) => tx.id === id);
   if (!t) return;
   if (isDateLocked(t.date)) { lockedAlert(t.date); return; }
-  const formaPagamento = t.cartaoId ? t.cartaoId : (t.isCartao ? "legacy-cartao" : "dinheiro");
+  const formaPagamento = t.cartaoId ? t.cartaoId : (t.isCartao ? "legacy-cartao" : (t.formaPagamento || "dinheiro"));
   form = { date: t.date, description: t.description, type: t.type, categoryId: t.categoryId, value: String(t.value), isCartao: !!t.isCartao, cartaoId: t.cartaoId || null, dueDate: t.dueDate || "", plannedItemId: t.plannedItemId || "", formaPagamento, bichoIds: Array.isArray(t.bichoIds) ? t.bichoIds : [], bichosTocado: true, parcelaId: t.parcelaId || null, parcelaNum: t.parcelaNum || null };
   editingTxId = id;
   state.showForm = true;
@@ -2835,6 +2835,19 @@ function render() {
   html += `</div>`;
 
   html += `<div class="content">`;
+  // Saldo de hoje (caixa): tudo que já entrou/saiu até hoje, pela data de caixa (cartão só no vencimento da fatura).
+  // Aparece sempre, em qualquer mês/ano selecionado — é o mesmo número do Relatório > Calendário no dia de hoje.
+  {
+    const hojeISO = localTodayISO();
+    const ateHoje = oficialBalance.filter((t) => cashKey(t) <= hojeISO);
+    const saldoHoje = (ateHoje.length ? ateHoje[ateHoje.length - 1].balance : 0) + reservaAjusteLivre(null, hojeISO);
+    const faturasAVencer = centavos(state.transactions.filter((t) => t.isCartao && t.dueDate && t.dueDate > hojeISO).reduce((x, t) => x + (t.type === "despesa" ? Number(t.value) : -Number(t.value)), 0));
+    html += `<div class="summary-cards" style="margin-bottom:12px;">`;
+    html += `<div class="card" style="border-color:${saldoHoje >= 0 ? C.green : C.red};border-width:2px;"><p class="label">💵 Saldo de hoje (${ddmm(hojeISO)})</p><p class="value bold" style="color:${saldoHoje >= 0 ? C.green : C.red}">${brl(saldoHoje)}</p><span style="font-size:9px;color:${C.inkSoft};">caixa: cartão só conta no vencimento da fatura</span></div>`;
+    html += `<div class="card"><p class="label">💳 Faturas já lançadas a vencer</p><p class="value red">${brl(faturasAVencer)}</p></div>`;
+    html += `<div class="card"><p class="label">Saldo depois de pagá-las</p><p class="value" style="color:${saldoHoje - faturasAVencer >= 0 ? C.green : C.red}">${brl(saldoHoje - faturasAVencer)}</p></div>`;
+    html += `</div>`;
+  }
   // Resumo + carimbo
   html += `<div class="summary-grid">`;
   html += `<div class="summary-cards">`;
@@ -2920,7 +2933,8 @@ function render() {
     html += `<label class="field-label span-2">Forma de pagamento<select class="field" id="tx-forma">
       ${form.formaPagamento === "" ? `<option value="" selected disabled>— Escolha —</option>` : ""}
       <option value="pix" ${form.formaPagamento === "pix" ? "selected" : ""}>🔵 Pix</option>
-      <option value="dinheiro" ${form.formaPagamento === "dinheiro" ? "selected" : ""}>💵 Dinheiro</option>`;
+      <option value="dinheiro" ${form.formaPagamento === "dinheiro" ? "selected" : ""}>💵 Dinheiro</option>
+      <option value="boleto" ${form.formaPagamento === "boleto" ? "selected" : ""}>🧾 Boleto</option>`;
     state.cartoes.forEach((c) => { html += `<option value="${c.id}" ${form.formaPagamento === c.id ? "selected" : ""}>${c.icone} Cartão ${esc(c.nome)}</option>`; });
     if (form.formaPagamento === "legacy-cartao") html += `<option value="legacy-cartao" selected>💳 Cartão (não identificado)</option>`;
     html += `</select></label>`;
@@ -4749,7 +4763,7 @@ function attachListeners() {
     const txMetaEl = document.getElementById("tx-meta"); if (txMetaEl) txMetaEl.addEventListener("change", (e) => { form.plannedItemId = e.target.value; });
     document.getElementById("tx-forma").addEventListener("change", (e) => {
       form.formaPagamento = e.target.value;
-      if (e.target.value === "pix" || e.target.value === "dinheiro") {
+      if (e.target.value === "pix" || e.target.value === "dinheiro" || e.target.value === "boleto") {
         form.isCartao = false; form.cartaoId = null; form.dueDate = "";
       } else if (e.target.value === "legacy-cartao") {
         form.isCartao = true; form.cartaoId = null; // mantém a dueDate já existente do lançamento antigo
