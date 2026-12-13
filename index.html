@@ -503,9 +503,10 @@ const DEFAULT_CARTOES = [];
 const ETIQUETA_INICIO = "2026-11-01";
 
 // Atualize a cada entrega: assim dá pra saber qual versão está no ar (rodapé) e o que mudou.
-const APP_VERSAO = "2026.12.08-b";
+const APP_VERSAO = "2026.12.13-leme";
 
 const REGISTRO_MUDANCAS = [
+  ["2026.12.13-leme", "Convive com o Leme: ao salvar, guarda sem mexer as tarefas, frentes, treinos e alimentação que o Leme grava na mesma conta."],
   ["2026.11.30-a", "Visão ANO: receitas, despesas e saldo do período = o que já aconteceu no ano + o que falta projetado (ano que não começou é só projetado); selo mostra o saldo projetado no fim do ano. Agosto (antes de 27/08) e outros anos deixam de entrar na soma do ANO."],
   ["2026.11.17-e", "Lembrete de backup (aviso quando o último tem 7 dias ou mais). Preparar exercício: sugestões de metas pelo histórico (mediana/média, premissa prudente), aplicadas a partir de um mês sem mudar o passado."],
   ["2026.11.17-d", "Exercícios abrem sozinhos (sempre até o ano seguinte ao atual — o app não para mais em 31/12/2027). Somas em centavos: meta que fecha exata não aparece mais \"estourada +R$ 0,00\"."],
@@ -906,7 +907,7 @@ let rowExists = false;
 let saveBusy = false, saveAgain = false;
 
 function montarPayload() {
-  return {
+  return { ...dadosDesconhecidos,
     transactions: state.transactions, categories: state.categories, notes: state.notes,
     plannedItems: state.plannedItems, finalizados: state.finalizados, reconciliados: state.reconciliados, faturasFechadas: state.faturasFechadas,
     fechamentos: state.fechamentos, cartoes: state.cartoes, loans: state.loans, reservaAportes: state.reservaAportes, caixinhas: state.caixinhas, reservaMovs: state.reservaMovs, saldosConf: state.saldosConf, auditIgnorados: state.auditIgnorados,
@@ -917,7 +918,10 @@ function montarPayload() {
 
 // Aplica um conjunto de dados (vindo da nuvem, de backup ou de uma versão anterior) no estado.
 // usarAtual=true: campo ausente mantém o valor atual (importação); false: cai no padrão (carregamento).
+// O que veio do banco (ou do backup importado). Campos que este app não conhece voltam intactos ao salvar.
+let dadosDesconhecidos = {};
 function aplicarDados(parsed, usarAtual) {
+  dadosDesconhecidos = usarAtual ? { ...dadosDesconhecidos, ...parsed } : { ...parsed };
   const arr = (k, def) => Array.isArray(parsed[k]) ? parsed[k] : (usarAtual ? state[k] : def);
   const obj = (k) => parsed[k] && typeof parsed[k] === "object" && !Array.isArray(parsed[k]) ? parsed[k] : (usarAtual ? state[k] : {});
   state.transactions = arr("transactions", []);
@@ -1100,7 +1104,7 @@ async function restaurarVersao(id) {
 }
 
 function exportBackup() {
-  const payload = {
+  const payload = { ...dadosDesconhecidos,
     transactions: state.transactions,
     categories: state.categories,
     notes: state.notes,
